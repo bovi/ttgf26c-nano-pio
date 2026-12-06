@@ -15,7 +15,7 @@ Connect a controller to the tile's host interface and share ground with the peri
 | `uio[4]` | Tile | ACK |
 | `uio[3:0]` | Program or peripheral | P3 through P0. A bit set in the program's drive mask makes that pin an output during EXEC. |
 
-Select the tile and supply a continuous clock. Start at 1 MHz for the examples below. Hold `rst_n` and REQ low through at least two rising clock edges, release `rst_n`, and leave REQ low until the first command. A microcontroller driving the shared bus should configure only `uio[7:5]` as host outputs (mask `E0` hex). Leave ACK and the four protocol pins as host inputs.
+Select the tile and supply a continuous clock. Use 1 MHz for the SPI, pulse and shift-register examples. The 9,600-baud UART programs use a 192 kHz tile clock. Hold `rst_n` and REQ low through at least two rising clock edges, release `rst_n`, and leave REQ low until the first command. A microcontroller driving the shared bus should configure only `uio[7:5]` as host outputs (mask `E0` hex). Leave ACK and the four protocol pins as host inputs.
 
 For **every command**, including each instruction byte:
 
@@ -88,6 +88,36 @@ Disconnect the SPI peripheral, connect a digital trigger to P2 and observe P3 wi
 | EXEC | `53` | `53` after the trigger and pulse |
 
 While EXEC is pending, raise P2 and keep it high for at least three core clocks. WAIT tests the synchronized level. If P2 is already high, execution can proceed immediately after synchronization. P3 rises for four core clocks (4 µs at 1 MHz), then falls, and ACK rises at HALT. Lower P2 before starting the next EXEC if you want it to wait again.
+
+### UART transmit and receive
+
+Use a **192 kHz tile clock** and configure the peer for **9,600 baud, 8N1** (eight data bits, no parity, one stop bit). Each bit lasts 20 tile clocks. TX and RX are separate programs. Both use P0 at board-compatible logic levels and share ground with the peer. The iCEstick harness uses a fixed 1 MHz tile clock, which gives 50,000 baud with these images. Its 115,200-baud management UART is a separate connection.
+
+| Program | BEGIN payload | APPEND these eight bytes in order | EXEC example |
+| --- | --- | --- | --- |
+| UART TX | `11` | `20 D2 40 D0 60 82 24 00` | Send `69` to transmit the UART byte `96` |
+| UART RX | `00` | `A0 DC 60 D1 82 00 00 00` | Send `00` to arm RX. An incoming `96` gives the raw reply `69` |
+
+After the eight APPEND commands, STATUS should return `08`. UART sends bit 0 first. Nano PIO shifts left, so the host reverses the eight bits of the TX payload before EXEC, or reverses the returned RX byte after EXEC. For example, `96` hex is binary `10010110`. Reversing it gives `01101001` (`69` hex).
+
+**Transmit.** Connect P0 to the peer's RX input and pull P0 high so the line stays idle when HALT releases it. EXEC drives the start bit low, sends eight data bits and raises P0 for the stop bit. ACK signals completion. Wait at least one bit time after ACK before the next EXEC (105 µs at 9,600 baud is sufficient). The EXEC reply can be discarded.
+
+**Receive.** Connect the peer's TX output to P0 and start with the line idle high. Issue EXEC **before** the peer sends its start bit. The program waits for a low level, samples the first data bit about 1½ bit times later, then samples every 20 clocks. Read the reply at ACK and rearm with another EXEC for the next frame. Allow a gap between frames for the host handshake. RX reports the eight data bits without checking the stop bit.
+
+### Drive eight outputs with a 74HC595
+
+Connect P0 to serial data (SER), P1 to the shift clock (SRCLK), and P2 to the storage-register clock (RCLK). Hold the active-low output enable (OE) low and shift-register clear (SRCLR) high. Share ground, use compatible logic levels and pull the data and clock inputs low so they have defined levels when HALT releases the pins. [TI SN74HC595 datasheet](https://www.ti.com/lit/ds/symlink/sn74hc595.pdf)
+
+| Command | Payload | Expected result |
+| --- | --- | --- |
+| BEGIN | `07` | Reply `00`. P0, P1 and P2 start low on EXEC. |
+| APPEND, one byte per command | `40 25 60 21 80 26 22 00` | Counts `01` through `08` |
+| EXEC | `01` | QA goes high and QB through QH go low at the latch edge. |
+| EXEC again | `80` | QH goes high and QA through QG go low. |
+
+Each EXEC shifts the payload MSB first on eight rising P1 edges, then pulses P2 once to update all eight outputs together. At a 1 MHz tile clock, rising shift-clock edges are 5 µs apart. Send the desired output byte directly. The 74HC595 holds the pattern after EXEC completes, and the host can discard the EXEC reply.
+
+All three program images above were checked for every byte value in RTL simulation. Physical bench measurements in this repository cover the SPI and triggered-pulse programs.
 
 ### Recover from an unexpected result
 

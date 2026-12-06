@@ -22,6 +22,8 @@ Look for `TESTS=7 PASS=7 FAIL=0`. To inspect a transfer, run `gtkwave test/tb.fs
 3. Upload the SPI program. Connect P0 to SCLK, P1 to MOSI, P2 to MISO and P3 to active-low CS. With a peer returning `3C`, sending `A5` produces eight 200 kHz clocks and returns `3C`. Each additional EXEC transfers another byte.
 4. To try the pulse program, disconnect the SPI peripheral and upload the second image. At the same 1 MHz clock, a high level on P2 triggers a 4 µs pulse on P3.
 
+For serial communication, load the [UART transmit or receive program](docs/info.md#uart-transmit-and-receive). To drive eight parallel outputs with three pins, load the [74HC595 program](docs/info.md#drive-eight-outputs-with-a-74hc595).
+
 The [datasheet](docs/info.md) gives the host wiring, handshake, complete command sequences, bytecode and fault recovery. The [two-iCEstick guide](fpga/README.md) covers the FPGA build and its USB-UART interface.
 
 ## Verification and layout
