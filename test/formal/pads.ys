@@ -1,0 +1,8 @@
+# Run from test/formal with Yosys.
+read_verilog -formal ../../src/project.v
+expose tt_um_bovi_nano_pio/w:running tt_um_bovi_nano_pio/w:count tt_um_bovi_nano_pio/w:fault tt_um_bovi_nano_pio/w:loading
+read_verilog -formal pads.v
+prep -top pad_properties -flatten
+memory_map
+opt -full
+sat -verify -prove ok 1 -tempinduct -seq 2 -maxsteps 12

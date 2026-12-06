@@ -22,13 +22,15 @@ module tb ();
   wire [7:0] uo_out;
   wire [7:0] uio_out;
   wire [7:0] uio_oe;
+  // Model the external SPI idle pulls for edge-triggered peripheral tests.
+  wire spi_cs_n = uio_oe[3] ? uio_out[3] : 1'b1;
+  wire spi_sclk = uio_oe[0] ? uio_out[0] : 1'b0;
 `ifdef GL_TEST
   wire VPWR = 1'b1;
   wire VGND = 1'b0;
 `endif
 
-  // Replace tt_um_example with your module name:
-  tt_um_example user_project (
+  tt_um_bovi_nano_pio user_project (
 
       // Include power ports for the Gate Level test:
 `ifdef GL_TEST

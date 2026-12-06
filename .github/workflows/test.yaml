@@ -9,9 +9,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install iverilog
+      - name: Install simulators and formal tools
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y iverilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog yosys
 
       # Set Python up and install cocotb
       - name: Setup python
@@ -22,6 +22,10 @@ jobs:
       - name: Install Python packages
         shell: bash
         run: pip install -r test/requirements.txt
+
+      - name: Prove pad and host-interface properties
+        working-directory: test/formal
+        run: yosys -s pads.ys
 
       - name: Run tests
         run: |

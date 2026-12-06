@@ -1,0 +1,8 @@
+set_io clk 21
+set_io uart_rx_pin 9
+set_io uart_tx_pin 8
+# Harness J2.1 through J2.4
+set_io pads[0] 78
+set_io pads[1] 79
+set_io pads[2] 80
+set_io pads[3] 81
