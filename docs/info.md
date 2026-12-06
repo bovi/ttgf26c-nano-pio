@@ -4,9 +4,24 @@ Nano PIO runs an eight-byte program on four GPIO pins. Programs configure which 
 
 ### Host interface
 
-Use ui[7:0] for the payload and uo[7:0] for the reply. The four protocol pins are uio[3:0], numbered P0 to P3. The tile drives ACK on uio[4]. The host drives REQ on uio[5] and the command number on uio[7:6].
+Connect a controller to the tile's host interface and share ground with the peripheral. Pin names below are from the tile's point of view.
 
-Hold REQ low through reset. Set command and payload, raise REQ, and keep them stable until ACK rises. Read the reply, lower REQ and wait for ACK to fall before issuing another command.
+| Signal | Driven by | Use |
+| --- | --- | --- |
+| `ui_in[7:0]` | Host | Command payload |
+| `uo_out[7:0]` | Tile | Reply byte, valid while ACK is high |
+| `uio[7:6]` | Host | Command number, bit 7 is the most significant bit |
+| `uio[5]` | Host | REQ |
+| `uio[4]` | Tile | ACK |
+| `uio[3:0]` | Program or peripheral | P3 through P0. A bit set in the program's drive mask makes that pin an output during EXEC. |
+
+Select the tile and supply a continuous clock. Start at 1 MHz for the examples below. Hold `rst_n` and REQ low through at least two rising clock edges, release `rst_n`, and leave REQ low until the first command. A microcontroller driving the shared bus should configure only `uio[7:5]` as host outputs (mask `E0` hex). Leave ACK and the four protocol pins as host inputs.
+
+For **every command**, including each instruction byte:
+
+1. Wait for ACK low. Set the command and payload with REQ low.
+2. Raise REQ. Keep the command and payload stable until ACK rises.
+3. Read the reply byte, then lower REQ. Wait for ACK to fall before issuing another command.
 
 | Command | Payload | Reply and effect |
 | --- | --- | --- |
@@ -34,9 +49,51 @@ Each instruction has a three-bit opcode in bits 7..5. All unused operand bits mu
 
 ## How to test
 
-**SPI mode 0.** Connect P0 to SCLK, P1 to MOSI, P2 to MISO and P3 to active-low chip select. BEGIN with hex `8B`, then APPEND `23 41 24 62 20 81 27 00`, one byte per command. EXEC with `A5`. A peripheral replying `3C` should observe `A5` MSB first on eight rising SCLK edges. The host should read `3C` at ACK. SCLK is high for two core periods and low for three between bits. At a 10 MHz core clock the first MISO bit must reach the tile input within approximately 92 ns of CS falling. Later bits have approximately 192 ns from the preceding falling SCLK. These are routed macro budgets for the complete round trip. Allow for Tiny Tapeout routing, chip I/O, board delay and peripheral response when choosing a device or a slower clock. The two-FPGA bench uses a 1 MHz core clock and a 200 kHz SCLK.
+### Check the host without a peripheral
 
-**Trigger to pulse.** BEGIN with hex `08`, then APPEND `A6 27 C2 23 00 00 00 00`. Hold P2 low and send EXEC with `53`. ACK stays low until P2 goes high and P3 emits a pulse four core clocks wide. The reply is `53`. At a 1 MHz core clock the pulse lasts 4 µs.
+All bytes below are hexadecimal. Send BEGIN with payload `00`. APPEND eight `00` words (HALT), then EXEC with `A5`. All protocol pins stay released and the tile returns `A5`. Send EXEC again with `5A` to get `5A` from the same program.
+
+| Command | Payload | Expected reply |
+| --- | --- | --- |
+| BEGIN (`00`) | `00` | `00` |
+| APPEND (`01`), eight separate commands | `00` each time | `01 02 03 04 05 06 07 08`, in order |
+| STATUS (`03`) | `00` | `08` |
+| EXEC (`02`) | `A5`, then `5A` in a second command | `A5`, then `5A` |
+
+### Exchange a byte over SPI
+
+Connect P0 to SCLK, P1 to the peripheral's MOSI input, P2 to its MISO output and P3 to active-low CS. Pull CS high and SCLK low so that both have defined levels between transfers. Configure the peer for mode 0, MSB first.
+
+| Command | Payload | Expected reply |
+| --- | --- | --- |
+| BEGIN | `8B` | `00` |
+| APPEND, one byte per command | `23 41 24 62 20 81 27 00` | Counts `01` through `08` |
+| STATUS | `00` | `08` |
+| EXEC | `A5` | The byte supplied by the peripheral, e.g. `3C` |
+
+The upper nibble of `8B` parks CS high. The lower nibble enables P3, P1 and P0. The program asserts CS, presents one MOSI bit, raises SCLK, shifts in MISO, lowers SCLK and loops. After eight bits it raises CS and halts. Expect one CS pulse enclosing eight rising SCLK edges. The high time is two core clocks and the low time between bits is three. A 1 MHz core produces 200 kHz SCLK. A second EXEC starts a new CS pulse.
+
+For a bench check without an active peer, disconnect the peripheral and pull P2 low or high using the board's logic supply. The received byte should be `00` or `FF` respectively. If EXEC returns zero, a STATUS reply of `08` confirms a valid transfer. A reply of `88` indicates an execution fault.
+
+The input synchronizer samples MISO before rising SCLK. At a 10 MHz core clock the routed macro allows approximately 92 ns from CS falling for the first bit and 192 ns from the preceding falling SCLK for later bits. Include tile-to-pad routing, chip I/O, board delay and the peripheral's response in that budget.
+
+### Turn a trigger into a pulse
+
+Disconnect the SPI peripheral, connect a digital trigger to P2 and observe P3 with a logic analyzer. Use a pull-down on P3 so its idle level is low. Hold P2 low while issuing the commands below.
+
+| Command | Payload | Expected reply |
+| --- | --- | --- |
+| BEGIN | `08` | `00` |
+| APPEND, one byte per command | `A6 27 C2 23 00 00 00 00` | Counts `01` through `08` |
+| EXEC | `53` | `53` after the trigger and pulse |
+
+While EXEC is pending, raise P2 and keep it high for at least three core clocks. WAIT tests the synchronized level. If P2 is already high, execution can proceed immediately after synchronization. P3 rises for four core clocks (4 µs at 1 MHz), then falls, and ACK rises at HALT. Lower P2 before starting the next EXEC if you want it to wait again.
+
+### Recover from an unexpected result
+
+- **APPEND count or STATUS has bit 7 set.** Start again with BEGIN and send all eight words. For example, `87` means a sticky error with seven words loaded.
+- **ACK stays low.** Check tile selection, running clock, reset release and REQ. For the trigger program, also check P2. To abort a blocked WAIT, lower REQ, assert reset for at least two rising clocks, release reset and reload.
+- **MISO reads the previous bit.** Check when the peer first drives MISO relative to CS and the falling SCLK edges. Try a slower core clock.
 
 ## External hardware
 

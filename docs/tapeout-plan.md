@@ -1,5 +1,7 @@
 # Nano PIO tapeout plan
 
+This is the original design proposal. For the implemented bytecode and pin assignments, see the [Nano PIO datasheet](info.md). The [qualification report](qualification/README.md) records the final measurements.
+
 Build a four-pin, RAM-programmable I/O sequencer for one GF180 tile. On the bench, load an eight-byte program, exchange a byte with an SPI peripheral, then load a different program that turns an external trigger into a precisely timed pulse. Switching jobs requires only a program upload. Both examples run on the same silicon and are small enough to check with a logic analyzer.
 
 ## Starting point and scope

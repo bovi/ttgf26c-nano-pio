@@ -40,3 +40,28 @@ sudo -H fpga/bench.sh d:001/002 /dev/ttyUSB1 d:001/003 /dev/ttyUSB3 > /tmp/nano-
 ```
 
 The script saves and verifies both original 64 KiB flash sectors in the guest before programming, flashes both boards, runs the tests, and restores and verifies both originals on exit. It prints the backup directory on stderr. A successful run writes the edge timestamps and measured widths as JSON. On the host, stop the VM with `susi stop` and return borrowed devices to their original owner.
+
+## Send your own program over UART
+
+With the Nano PIO target image running on board A, open its interface-1 UART at 115200 baud, 8N1. The bridge takes two **binary bytes** per command and sends a one-byte reply. Wait for that reply before writing the next pair. The automatic bench restores the original flash after its run, so use this example while the target image is loaded. Board B is optional for this host-only check.
+
+Run this Python example in the guest with pyserial installed. Set the port to the UART identified for board A.
+
+```python
+import serial
+
+with serial.Serial("/dev/ttyUSB1", 115200, timeout=1) as port:
+    def command(op, payload):
+        port.write(bytes([op, payload]))
+        reply = port.read(1)
+        if not reply:
+            raise TimeoutError("No reply from the target UART")
+        return reply[0]
+
+    print(command(0, 0))                        # BEGIN returns 0
+    print([command(1, 0) for _ in range(8)])    # APPEND returns 1 through 8
+    print(command(3, 0))                        # STATUS returns 8
+    print(hex(command(2, 0xA5)))                # EXEC returns 0xa5
+```
+
+For SPI or a triggered pulse, substitute the BEGIN value and eight instruction bytes from the [datasheet](../docs/info.md). A UART timeout leaves a waiting EXEC active. Supply the expected trigger or restart the FPGA target before sending another command.
