@@ -13,7 +13,6 @@ jobs:
         shell: bash
         run: sudo apt-get update && sudo apt-get install -y iverilog yosys
 
-      # Set Python up and install cocotb
       - name: Setup python
         uses: actions/setup-python@v6
         with:
@@ -32,7 +31,6 @@ jobs:
           cd test
           make clean
           make
-          # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
 
       - name: Test Summary
@@ -49,4 +47,3 @@ jobs:
           path: |
             test/tb.fst
             test/results.xml
-            test/output/*
