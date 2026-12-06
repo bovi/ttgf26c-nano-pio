@@ -13,6 +13,21 @@ def edges(trace, lane):
             if (old ^ new) & (1 << lane)]
 
 
+def uart_frame(value):
+    return [0] + [(value >> bit) & 1 for bit in range(8)] + [1]
+
+
+def check_uart_edges(trace, value, ticks):
+    changes = edges(trace, 0)
+    frame = uart_frame(value)
+    expected = [(i * ticks, level) for i, level in enumerate(frame)
+                if level != (frame[i-1] if i else 1)]
+    assert [level for _, level in changes] == [level for _, level in expected], (value, trace)
+    offsets = [t - changes[0][0] for t, _ in changes]
+    assert all(abs(t - want) <= 1 for t, (want, _) in zip(offsets, expected)), (value, offsets, expected)
+    return offsets
+
+
 def run(port, peer, script_type):
     def command(op, payload=0):
         port.write(bytes([op, payload]))
@@ -110,7 +125,36 @@ def run(port, peer, script_type):
     assert abs(fall[0]-rise[0]-48) <= 1, trace
     assert command(1) == 0x88 and command(2) == 0 and command(3) == 0x88
     assert command(0) == 0 and command(3) == 0
+    uart_tx, uart_rx = [], []
+    samples = (0x00, 0xff, 0x55, 0xaa, 0x96, 0x01, 0x80)
+    upload(0x11, '20 D2 40 D0 60 82 24 00')
+    for value in samples:
+        script = script_type()
+        script.wait(0, 0)
+        script.delay(2500)  # Observe the entire 8N1 frame, including idle after stop.
+        peer.arm(script, 1)
+        command(2, int(f'{value:08b}'[::-1], 2))
+        offsets = check_uart_edges(peer.finish(), value, 240)
+        uart_tx.append(dict(byte=value, edges=offsets))
+
+    upload(0, 'A0 DC 60 D1 82 00 00 00')
+    for ticks in (235, 240, 245):
+        for value in samples:
+            script = script_type()
+            for level in uart_frame(value):
+                script.drive(0, level)
+                script.delay(ticks - 2)  # DRIVE takes two peer clocks.
+            script.drive(0, None)
+            # Arm the receiver before starting the peer's asynchronous frame.
+            port.write(bytes([2, 0]))
+            port.flush()
+            peer.arm(script, 1)
+            reply = port.read(1)
+            assert reply == bytes([int(f'{value:08b}'[::-1], 2)]), (value, ticks, reply)
+            offsets = check_uart_edges(peer.finish(), value, ticks)
+            uart_rx.append(dict(byte=value, ticks_per_bit=ticks, edges=offsets))
     return dict(peer_hz=12000000, tile_hz=1000000, spi=results, delayed_spi=delayed,
+                uart_tx=uart_tx, uart_rx=uart_rx,
                 sweep=dict(transfers=256, high_ticks=sorted(widths_high), low_ticks=sorted(widths_low)),
                 trigger_wait_ticks=trigger-start[0], pulse_ticks=fall[0]-rise[0], pulse_trace=trace)
 

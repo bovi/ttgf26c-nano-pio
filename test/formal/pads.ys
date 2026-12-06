@@ -1,6 +1,7 @@
 # Run from test/formal with Yosys.
 read_verilog -formal ../../src/project.v
 expose tt_um_bovi_nano_pio/w:running tt_um_bovi_nano_pio/w:count tt_um_bovi_nano_pio/w:fault tt_um_bovi_nano_pio/w:loading
+expose tt_um_bovi_nano_pio/w:pc tt_um_bovi_nano_pio/w:remaining tt_um_bovi_nano_pio/w:elapsed tt_um_bovi_nano_pio/w:insn tt_um_bovi_nano_pio/w:pin_sync
 read_verilog -formal pads.v
 prep -top pad_properties -flatten
 memory_map

@@ -25,6 +25,19 @@ module tb ();
   // Model the external SPI idle pulls for edge-triggered peripheral tests.
   wire spi_cs_n = uio_oe[3] ? uio_out[3] : 1'b1;
   wire spi_sclk = uio_oe[0] ? uio_out[0] : 1'b0;
+  // External 74HC595 with outputs enabled and shift register clear deasserted.
+  // Both clocks and SER have pull-downs. Count every edge, including release.
+  wire [2:0] hc595_pins = uio_oe[2:0] & uio_out[2:0];
+  reg [7:0] hc595_shift, hc595_output;
+  integer hc595_clocks = 0, hc595_latches = 0;
+  always @(posedge hc595_pins[1]) begin
+    hc595_shift <= {hc595_shift[6:0], hc595_pins[0]};
+    hc595_clocks <= hc595_clocks + 1;
+  end
+  always @(posedge hc595_pins[2]) begin
+    hc595_output <= hc595_shift;
+    hc595_latches <= hc595_latches + 1;
+  end
 `ifdef GL_TEST
   wire VPWR = 1'b1;
   wire VGND = 1'b0;

@@ -389,3 +389,94 @@ async def spi_delayed_miso(dut):
             await with_timeout(source, 1, 'us')
             assert got == want, (reply, first, later, got, want)
             assert await h.command(3) == 8
+
+
+def reverse_byte(value):
+    return int(f'{value:08b}'[::-1], 2)
+
+
+@cocotb.test()
+async def uart_tx_frames(dut):
+    h = Host(dut)
+    await h.reset()
+    await h.upload(0x11, bytes.fromhex('20 D2 40 D0 60 82 24 00'))
+    h.inputs = 1  # Pull-up on released TX.
+    for value in range(256):
+        line = []
+
+        def sample(_):
+            assert h.oe in (0x10, 0x11)
+            line.append(h.level(0) if h.oe & 1 else 1)
+
+        await h.command(2, reverse_byte(value), sample)
+        start = line.index(0)
+        expected = [0] + [(value >> bit) & 1 for bit in range(8)]
+        assert line[start:start+180] == [bit for bit in expected for _ in range(20)], value
+        # SET drives the stop level for one clock before HALT releases TX.
+        assert line[start+180:] == [1] and h.oe == 0x10, value
+        for _ in range(20):
+            await h.tick()
+            assert h.oe == 0x10
+
+
+@cocotb.test()
+async def uart_rx_frames(dut):
+    h = Host(dut)
+    await h.reset()
+    await h.upload(0, bytes.fromhex('A0 DC 60 D1 82 00 00 00'))
+    for value in range(256):
+        # The external UART and the 100 ns tile clock run independently.
+        period_ns = (1960, 2000, 2040)[value % 3]
+        start_ns = 801 + 2 * (value % 50)
+        h.inputs = 1
+        h.request(2, 0xa5)
+
+        async def send_frame():
+            await Timer(start_ns, unit='ns')
+            for level in [0] + [(value >> bit) & 1 for bit in range(8)] + [1]:
+                h.inputs = level
+                dut.uio_in.value = h.control | level
+                await Timer(period_ns, unit='ns')
+
+        sender = cocotb.start_soon(send_frame())
+        ack = False
+        for cycle in range(220):
+            await h.tick()
+            assert h.oe == 0x10
+            if h.level(4):
+                if not ack:
+                    elapsed_ns = (cycle+1) * 100 - start_ns
+                    assert 8*period_ns <= elapsed_ns < 10*period_ns
+                ack = True
+                assert int(dut.uo_out.value) == reverse_byte(value), value
+            else:
+                assert not ack
+        await sender
+        assert ack, value
+        await h.release()
+
+
+@cocotb.test()
+async def shift_register_74hc595(dut):
+    h = Host(dut)
+    await h.reset()
+    await h.upload(7, bytes.fromhex('40 25 60 21 80 26 22 00'))
+    for value in range(256):
+        clocks = int(dut.hc595_clocks.value)
+        latches = int(dut.hc595_latches.value)
+        rises = []
+        old_clock = 0
+
+        def sample(t):
+            nonlocal old_clock
+            assert h.oe in (0x10, 0x17)
+            clock = int(dut.hc595_pins.value[1])
+            if clock and not old_clock:
+                rises.append(t)
+            old_clock = clock
+
+        await h.command(2, value, sample, hold=3)
+        assert len(rises) == 8 and all(b-a == 5 for a, b in zip(rises, rises[1:]))
+        assert int(dut.hc595_clocks.value) == clocks + 8
+        assert int(dut.hc595_latches.value) == latches + 1
+        assert int(dut.hc595_output.value) == value, value

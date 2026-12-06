@@ -1,6 +1,6 @@
 # Verification
 
-Run `make -C test` for RTL simulation and `(cd test/formal && yosys -s pads.ys)` for the pad and host-interface proof. The simulation covers SPI timing and bit order, trigger pulses, instruction decoding, pin ownership, handshakes, faults and reset recovery.
+Run `make -C test` for RTL simulation and `(cd test/formal && yosys -s pads.ys)` to prove pad ownership, host handshakes and execution progress. An unsatisfied WAIT can stall indefinitely. Every other running step advances toward HALT or fault. The simulation covers every byte for SPI, UART TX/RX and a 74HC595 peripheral model, plus trigger pulses, instruction decoding, faults and reset recovery.
 
 **Gate-level simulation.** Set `PDK_ROOT` to the directory containing `gf180mcuD`. Copy the routed `final/pnl/tt_um_bovi_nano_pio.pnl.v` to `test/gate_level_netlist.v`, then run `make -C test GATES=yes`.
 

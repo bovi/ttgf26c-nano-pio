@@ -1,6 +1,6 @@
 # Two-iCEstick bench
 
-Board A runs Nano PIO at 1 MHz. Board B drives and timestamps SPI and trigger signals at 12 MHz. Connect matching J2.1–J2.4 through 330 Ω resistors (P0–P3), share ground and keep the USB supplies separate. [Harness wiring](https://github.com/bovi/open-pio/tree/69ef73a528252a0d3a62e3c906aedcc9eb7cb1c3/fpga/harness/wiring)
+Board A runs Nano PIO at 1 MHz. Board B drives and timestamps SPI, trigger and UART signals at 12 MHz. The UART bench checks 50,000 baud TX and exercises RX with 235, 240 and 245 peer clocks per bit. Connect matching J2.1–J2.4 through 330 Ω resistors (P0–P3), share ground and keep the USB supplies separate. [Harness wiring](https://github.com/bovi/open-pio/tree/69ef73a528252a0d3a62e3c906aedcc9eb7cb1c3/fpga/harness/wiring)
 
 From the checkout root, stage the instrument from a local Open PIO clone:
 

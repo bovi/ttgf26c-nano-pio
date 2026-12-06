@@ -6,10 +6,14 @@ module pad_properties(input clk, rst_n, ena, input [7:0] ui_in, uio_in, output o
     wire selected = ena && rst_n;
     wire driving = |oe[3:0];
     wire running, fault, loading;
-    wire [3:0] count;
+    wire [3:0] count, remaining, pin_sync;
+    wire [2:0] pc;
+    wire [4:0] elapsed;
+    wire [7:0] insn;
     tt_um_bovi_nano_pio tile(.clk(clk), .rst_n(rst_n), .ena(ena),
         .ui_in(ui_in), .uio_in(uio_in), .uo_out(data), .uio_out(levels), .uio_oe(oe),
-        .running(running), .fault(fault), .count(count), .loading(loading));
+        .running(running), .fault(fault), .count(count), .loading(loading),
+        .pc(pc), .remaining(remaining), .elapsed(elapsed), .insn(insn), .pin_sync(pin_sync));
 
     reg initialized = 0;
     reg prev_selected, prev_driving, prev_ack;
@@ -64,6 +68,25 @@ module pad_properties(input clk, rst_n, ena, input [7:0] ui_in, uio_in, output o
                                          data == {!appended, 3'b0, expected_count});
     wire status_reply = !prev_status || (levels[4] && data == {prev_fault, 3'b0, prev_count});
 
+    // A loop consumes a pass, a forward step consumes an address, and each
+    // DELAY tick consumes time. The unsigned rank thus bounds active steps.
+    wire [11:0] rank = {remaining, ~pc, ~elapsed};
+    wire blocked_wait = insn[7:3] == 5'b10100 && pin_sync[insn[1:0]] != insn[2];
+    reg [11:0] prev_rank;
+    reg prev_running, prev_blocked;
+    always @(posedge clk) begin
+        prev_running <= running;
+        prev_rank <= rank;
+        prev_blocked <= blocked_wait;
+    end
+
+    wire timer_valid = !running || (remaining <= 8 &&
+        (insn[7:5] == 6 ? elapsed <= insn[4:0] : elapsed == 0));
+    wire progress = !(prev_selected && prev_running) ||
+        (prev_blocked ? (running && rank == prev_rank && data == prev_reply &&
+                         levels[3:0] == prev_levels) :
+                        (running ? rank < prev_rank : levels[4]));
+
     assign ok = pad_ownership && (!initialized || (reset_clean && engine_valid &&
-                pad_turnaround && held_reply && loader_valid && append_reply && status_reply));
+                timer_valid && progress && pad_turnaround && held_reply && loader_valid && append_reply && status_reply));
 endmodule
